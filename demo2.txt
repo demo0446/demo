@@ -1,0 +1,686 @@
+Маршрутизация
+шлюз в ipv4route default via x.x.x.x
+ip в ipv4address x.x.x.x/24
+днс в resolv.conf
+
+192.168.100.0/маска via кому обратиться чтобы передать пакет  172.16.4.2
+192.168.100.0/24 via 172.16.4.2
+
+
+
+Tunnel Gre
+
+Работа с первой машиной 
+modprobe ip_gre
+ip tunnel add gre1 mode gre \
+local 172.16.4.2 \
+remote 172.16.5.2
+
+ip addr add 10.10.10.1/30 dev gre1
+ip link set gre1 up
+
+
+Работа с другой машиной
+
+modprobe ip_gre
+ip tunnel add gre1 mode gre \
+local 172.16.5.2 \
+remote 172.16.4.2
+
+ip addr add 10.10.10.2/30 dev gre1
+ip link set gre1 up
+
+
+
+
+
+НАСТРОЙКА ЛОКАЛЬНЫХ ПОЛЬЗОВАТЕЛЕЙ
+
+========================================
+
+HQ-SRV и BR-SRV
+
+Создать пользователя sshuser с UID 1010:
+
+useradd -u 1010 -m sshuser
+
+Задать пароль:
+
+passwd sshuser
+
+Пароль:
+
+P@ssw0rd
+
+Проверить:
+
+id sshuser
+
+Должно быть:
+
+uid=1010(sshuser)
+
+---
+
+Выдать права sudo
+
+Установить sudo (если отсутствует):
+
+apt-get install sudo
+
+Добавить пользователя в группу wheel:
+
+usermod -aG wheel sshuser
+
+Проверить:
+
+groups sshuser
+
+---
+
+Разрешить sudo без ввода пароля
+
+Создать файл:
+
+visudo -f /etc/sudoers.d/sshuser
+
+Добавить строку:
+
+sshuser ALL=(ALL) NOPASSWD: ALL
+
+Проверить:
+
+su - sshuser
+
+sudo whoami
+
+Результат:
+
+root
+
+Без запроса пароля.
+
+========================================
+
+HQ-RTR и BR-RTR
+
+Создать пользователя net_admin с UID 1010:
+
+useradd -u 1010 -m net_admin
+
+Задать пароль:
+
+passwd net_admin
+
+Пароль:
+
+P@$$word
+
+Проверить:
+
+id net_admin
+
+---
+
+Выдать права sudo
+
+usermod -aG wheel net_admin
+
+---
+
+Разрешить sudo без ввода пароля
+
+visudo -f /etc/sudoers.d/net_admin
+
+Добавить строку:
+
+net_admin ALL=(ALL) NOPASSWD: ALL
+
+Проверить:
+
+su - net_admin
+
+sudo whoami
+
+Результат:
+
+root
+
+========================================
+
+КОМАНДЫ ПРОВЕРКИ
+
+Проверить UID:
+
+id sshuser
+id net_admin
+
+Проверить группы:
+
+groups sshuser
+groups net_admin
+
+Проверить sudo:
+
+sudo whoami
+
+Проверить наличие записи в sudoers:
+
+cat /etc/sudoers.d/sshuser
+cat /etc/sudoers.d/net_admin
+
+Ожидаемый результат:
+
+sshuser ALL=(ALL) NOPASSWD: ALL
+
+net_admin ALL=(ALL) NOPASSWD: ALL
+
+
+
+
+
+
+
+Настройка iptables
+На всех машина 
+ip_forward 1  (Находится /etc/net/sysctl.conf)
+
+
+iptables -t nat -A POSTROUTING -o "инет адаптер" -j MASQUERADE
+iptables-save > /etc/sysconfig/iptables
+iptables -t nat -L
+
+
+
+
+
+
+
+Установка dns
+apt-get update -y && apt-get install bind bind-utils  -y
+
+vim /etc/bind/options.conf
+
+ listen-on { 127.0.0.1; 192.168.100.1; }; =====> Поправляем только здесь 
+        listen-on-v6 { ::1; };
+
+
+vim /etc/bind/rfc1912.conf
+zone "ermolaev.wsr" {
+        type master;
+        file "localhost";
+        allow-update { none; };
+};
+
+#zone "localdomain" {
+#       type master;
+#       file "localdomain";
+#       allow-update { none; };
+#};
+
+#zone "127.in-addr.arpa" {
+#       type master;
+#       file "127.in-addr.arpa";
+#       allow-update { none; };
+#};
+
+#zone "0.in-addr.arpa" {
+#        type master;
+#        file "empty";
+#       allow-update { none; };
+#};
+
+zone "168.192.in-addr.arpa" {
+        type master;
+        file "empty";
+        allow-update { none; };
+};
+
+
+
+
+Прямая зона (файл localhost)  cat /etc/bind/zone/localhost
+
+$TTL    1D
+@       IN      SOA     localhost. root.localhost. (
+                                2025110500      ; serial
+                                12H             ; refresh
+                                1H              ; retry
+                                1W              ; expire
+                                1H              ; ncache
+                        )
+        IN      NS      hq-srv.ermolaev.wsr.
+        IN      A       192.168.100.1
+HQ-SRV  IN      A       192.168.100.1
+HQ-CLI  IN      A       192.168.100.3
+HQ-RTR  IN      A       192.168.100.2
+ISP     IN      A       172.16.4.1
+
+
+
+cat /etc/bind/zone/empty (обратная зона)
+
+$TTL    1D
+@       IN      SOA     hq-srv.ermolaev.wsr. root.ermolaev.wsr. (
+                                2025110500      ; serial
+                                12H             ; refresh
+                                1H              ; retry
+                                1W              ; expire
+                                1H              ; ncache
+                        )
+        IN      NS      hq-srv.ermolaev.wsr.
+1.100   IN      PTR     hq-srv.ermolaev.wsr.
+2.100   IN      PTR     hq-rtr.ermolaev.wsr.
+3.100   IN      PTR     hq-cli.ermolaev.wsr.
+
+
+
+
+ЧТО И ДЛЯ ЧЕГО НУЖНО DNS
+
+На HQ-SRV поднимается DNS-сервер с зоной:
+
+au-team.irpo
+
+В ней должны быть записи:
+
+Имя	Тип	Куда указывает
+hq-rtr.au-team.irpo	A	IP HQ-RTR
+br-rtr.au-team.irpo	A	IP BR-RTR
+hq-srv.au-team.irpo	A	IP HQ-SRV
+hq-cli.au-team.irpo	A	IP HQ-CLI
+br-srv.au-team.irpo	A	IP BR-SRV
+moodle.au-team.irpo	CNAME	hq-rtr.au-team.irpo
+wiki.au-team.irpo	CNAME	hq-rtr.au-team.irpo
+Что такое A запись
+
+Например:
+
+hq-srv IN A 192.168.100.2
+
+Читается:
+
+Имя hq-srv.au-team.irpo соответствует IP 192.168.100.2
+
+Проверка:
+
+nslookup hq-srv.au-team.irpo
+
+Должен вернуть IP HQ-SRV.
+
+Что такое PTR запись
+
+Таблица требует PTR для:
+
+HQ-RTR
+HQ-SRV
+HQ-CLI
+
+Это обратное разрешение.
+
+Например:
+
+192.168.100.2
+↓
+hq-srv.au-team.irpo
+
+Проверка:
+
+nslookup 192.168.100.2
+
+Должен вернуть:
+
+hq-srv.au-team.irpo
+Что такое CNAME
+
+Например:
+
+moodle IN CNAME hq-rtr.au-team.irpo.
+
+Читается:
+
+moodle.au-team.irpo — это псевдоним hq-rtr.au-team.irpo
+
+То есть:
+
+nslookup moodle.au-team.irpo
+
+должен вернуть IP HQ-RTR.
+
+То же самое для:
+
+wiki IN CNAME hq-rtr.au-team.irpo.
+Что означает "сервер пересылки"
+
+Пункт:
+
+В качестве DNS-сервера пересылки использовать любой общедоступный DNS-сервер
+
+Означает, что если HQ-SRV не знает имя, он должен спросить внешний DNS.
+
+Например в BIND:
+
+options {
+    forwarders {
+        8.8.8.8;
+        1.1.1.1;
+    };
+};
+
+Тогда:
+
+nslookup google.com
+
+тоже будет работать через твой DNS.
+
+По сути экзаменатор будет проверять примерно так
+nslookup hq-rtr.au-team.irpo
+nslookup hq-srv.au-team.irpo
+nslookup hq-cli.au-team.irpo
+nslookup br-srv.au-team.irpo
+nslookup moodle.au-team.irpo
+nslookup wiki.au-team.irpo
+nslookup 192.168.100.2
+nslookup 192.168.200.2
+
+И все эти запросы должны успешно разрешаться через DNS на HQ-SRV.
+
+То есть тебе сейчас нужно не придумывать свою зону kadikov.wsr, а сделать именно зону:
+
+au-team.irpo
+
+и наполнить её записями из таблицы задания.
+
+
+ЧТО ЗНАЧАТ ЗАПИСИ
+A-запись (Address)
+Запись:
+hq-srv IN A 192.168.100.2
+Читается как:
+Имя hq-srv.kadikov.wsr соответствует IP 192.168.100.2
+
+PTR-запись (Pointer)
+Запись:
+2 IN PTR hq-srv.UUU.wsr.
+Читается как:
+IP 192.168.100.2 соответствует имени hq-srv.kadikov.wsr
+
+CNAME-запись (Canonical Name)
+Запись:
+wiki IN CNAME hq-rtr.kadikov.wsr.
+Читается как:
+wiki.kadikov.wsr является псевдонимом hq-rtr.kadikov.wsr
+
+
+
+
+
+
+Установка dhcp 
+
+
+apt-get update -y && apt-get install dhcp-server -y
+
+cd /etc/dhcp/
+cp dhcpd.conf.sample dhcpd.conf
+vim dhcpd.conf 
+
+
+subnet 192.168.100.0 netmask 255.255.255.192 {
+        option routers                  192.168.100.2;
+        option subnet-mask              255.255.255.192;
+
+#       option nis-domain               "domain.org";
+        option domain-name              "ermolaev.wsr";
+        option domain-name-servers      192.168.100.1;
+
+        range dynamic-bootp 192.168.100.3 192.168.100.62;
+        default-lease-time 21600;
+        max-lease-time 43200;
+}
+
+cat /etc/sysconfig/dhcpd
+Выбрать адаптер 
+
+
+
+
+Настройка chrony на сервере
+apt-get install chrony -y
+
+vim /etc/chrony.conf
+allow 0.0.0.0/0
+local stratum 5
+
+
+timedatectl set-timezone Europe/Moscow
+timedatectl set-ntp 0
+systemctl enable --now chronyd
+
+
+На клиенте 
+timedatectl set-timezone Europe/Moscow
+timedatectl set-ntp 1
+
+
+vim /etc/chronyc
+pool ip сервера
+
+Настройка VLAN
+НАСТРОЙКА VLAN И TRUNK
+
+1. НАСТРОЙКА TRUNK НА РОУТЕРЕ
+
+Создать дополнительный сетевой адаптер на роутере (например ens19).
+
+Физическому интерфейсу IP не назначать.
+
+Файл:
+
+/etc/net/ifaces/ens19/options
+
+TYPE=eth
+ONBOOT=yes
+CONFIG_IPV4=no
+
+Это trunk-интерфейс, через который будут проходить все VLAN.
+
+---
+
+2. СОЗДАНИЕ VLAN
+
+Для каждого VLAN создать отдельную папку:
+
+/etc/net/ifaces/ens19.100
+/etc/net/ifaces/ens19.200
+
+Пример VLAN100:
+
+Файл:
+
+/etc/net/ifaces/ens19.100/options
+
+TYPE=vlan
+HOST=ens19
+VID=100
+ONBOOT=yes
+CONFIG_IPV4=yes
+
+Файл:
+
+/etc/net/ifaces/ens19.100/ipv4address
+
+192.168.100.1/26
+
+Пример VLAN200:
+
+Файл:
+
+/etc/net/ifaces/ens19.200/options
+
+TYPE=vlan
+HOST=ens19
+VID=200
+ONBOOT=yes
+CONFIG_IPV4=yes
+
+Файл:
+
+/etc/net/ifaces/ens19.200/ipv4address
+
+192.168.200.1/28
+
+Перезапустить сеть:
+
+systemctl restart network
+
+Проверка:
+
+ip a
+
+Должны появиться:
+
+ens19.100
+ens19.200
+
+---
+
+3. НАСТРОЙКА PROXMOX
+
+Создать отдельный bridge для внутренней сети.
+
+Например:
+
+vmbr2
+
+К нему подключать:
+
+* роутер;
+* серверы;
+* клиентов.
+
+---
+
+4. НАСТРОЙКА РОУТЕРА В PROXMOX
+
+Для интерфейса, который смотрит во внутреннюю сеть:
+
+Bridge: vmbr2
+VLAN Tag: пусто
+
+Почему?
+
+Роутер должен видеть все VLAN одновременно.
+
+Поэтому тег не назначается.
+
+Это trunk.
+
+---
+
+5. НАСТРОЙКА СЕРВЕРА
+
+Сетевой адаптер:
+
+Bridge: vmbr2
+VLAN Tag: номер VLAN
+
+Например:
+
+Bridge: vmbr2
+VLAN Tag: 100
+
+IP адрес выдаётся из сети VLAN100.
+
+Шлюзом указывается IP интерфейса VLAN100 на роутере.
+
+---
+
+6. НАСТРОЙКА КЛИЕНТА
+
+Сетевой адаптер:
+
+Bridge: vmbr2
+VLAN Tag: номер VLAN
+
+Например:
+
+Bridge: vmbr2
+VLAN Tag: 200
+
+IP адрес выдаётся из сети VLAN200.
+
+Шлюзом указывается IP интерфейса VLAN200 на роутере.
+
+---
+
+7. ЛОГИКА
+
+Роутер:
+Bridge = vmbr2
+VLAN Tag = пусто
+
+Сервер:
+Bridge = vmbr2
+VLAN Tag = нужный VLAN
+
+Клиент:
+Bridge = vmbr2
+VLAN Tag = нужный VLAN
+
+На роутере создаются интерфейсы VLAN и назначаются IP-адреса шлюзов.
+
+На клиентах и серверах VLAN-интерфейсы внутри Linux создавать не нужно — VLAN назначается через VLAN Tag в Proxmox.
+
+---
+
+8. ПРОВЕРКА
+
+На роутере:
+
+ip a
+
+Проверить наличие интерфейсов:
+
+ens19.100
+ens19.200
+
+На клиентах:
+
+ping IP шлюза своего VLAN
+
+Если шлюз пингуется — VLAN настроен корректно.
+
+
+
+
+
+
+
+
+СКРИПТ ЗАПУСК
+устанавливается в репозиторий в котором находишься сейчас
+chmod +x zabbix.sh
+./zabbix.sh
+
+
+
+
+
+
+
+
+
+КАК ПРОВЕРИТЬ ДОКЕР
+
+docker ps
+docker compose -f /root/wiki.yml ps
+curl http://localhost:8080
+
+или открыл бы в браузере:
+
+http://IP_BR-SRV:8080
+
+
+
+
